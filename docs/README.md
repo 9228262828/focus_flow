@@ -4,7 +4,7 @@ Static website for FocusFlow, including a standalone Privacy Policy page.
 
 ## Before publishing
 1. Open `privacy.html`.
-2. Replace `REPLACE_WITH_SUPPORT_EMAIL` with an email address you control (in both the visible text and the `mailto:` link).
+2. Replace `foodszimarah@gmail.com` with an email address you control (in both the visible text and the `mailto:` link).
 3. Review the policy and make sure it still accurately describes the app version you publish.
 
 ## Publish with GitHub Pages
