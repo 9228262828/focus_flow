@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../services/storage_service.dart';
 import '../widgets/timer_ring.dart';
 
@@ -7,6 +9,7 @@ enum FocusMode { focus, shortBreak, longBreak }
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenTasks;
+
   const HomeScreen({super.key, required this.onOpenTasks});
 
   @override
@@ -14,75 +17,118 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const int _focusSeconds = 25 * 60;
   FocusMode _mode = FocusMode.focus;
-  int _remaining = _focusSeconds;
+  int _remainingSeconds = 25 * 60;
   Timer? _timer;
-  bool _running = false;
+  bool _isRunning = false;
 
-  int get _duration => switch (_mode) {
-        FocusMode.focus => 25 * 60,
-        FocusMode.shortBreak => 5 * 60,
-        FocusMode.longBreak => 15 * 60,
-      };
+  int get _durationSeconds {
+    final storage = StorageService.instance;
+    switch (_mode) {
+      case FocusMode.focus:
+        return storage.focusDuration * 60;
+      case FocusMode.shortBreak:
+        return storage.shortBreakDuration * 60;
+      case FocusMode.longBreak:
+        return storage.longBreakDuration * 60;
+    }
+  }
 
-  String get _modeLabel => switch (_mode) {
-        FocusMode.focus => 'Focus session',
-        FocusMode.shortBreak => 'Short break',
-        FocusMode.longBreak => 'Long break',
-      };
+  String get _modeLabel {
+    switch (_mode) {
+      case FocusMode.focus:
+        return 'Focus session';
+      case FocusMode.shortBreak:
+        return 'Short break';
+      case FocusMode.longBreak:
+        return 'Long break';
+    }
+  }
 
-  String get _formatted {
-    final minutes = (_remaining ~/ 60).toString().padLeft(2, '0');
-    final seconds = (_remaining % 60).toString().padLeft(2, '0');
+  String get _formattedTime {
+    final minutes = (_remainingSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_remainingSeconds % 60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _remainingSeconds = _durationSeconds;
   }
 
   void _selectMode(FocusMode mode) {
     _timer?.cancel();
     setState(() {
       _mode = mode;
-      _remaining = _duration;
-      _running = false;
+      _remainingSeconds = _durationSecondsFor(mode);
+      _isRunning = false;
     });
   }
 
+  int _durationSecondsFor(FocusMode mode) {
+    final storage = StorageService.instance;
+    switch (mode) {
+      case FocusMode.focus:
+        return storage.focusDuration * 60;
+      case FocusMode.shortBreak:
+        return storage.shortBreakDuration * 60;
+      case FocusMode.longBreak:
+        return storage.longBreakDuration * 60;
+    }
+  }
+
   void _toggleTimer() {
-    if (_running) {
+    if (_isRunning) {
       _timer?.cancel();
-      setState(() => _running = false);
+      setState(() => _isRunning = false);
       return;
     }
-    setState(() => _running = true);
+
+    if (_remainingSeconds <= 0) {
+      setState(() => _remainingSeconds = _durationSeconds);
+    }
+
+    setState(() => _isRunning = true);
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-      if (_remaining <= 1) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_remainingSeconds <= 1) {
         timer.cancel();
         if (_mode == FocusMode.focus) {
-          await StorageService.instance.addCompletedSession(25);
+          await StorageService.instance.addCompletedSession(
+            StorageService.instance.focusDuration,
+          );
         }
         if (!mounted) return;
         setState(() {
-          _remaining = 0;
-          _running = false;
+          _remainingSeconds = 0;
+          _isRunning = false;
         });
-        _showFinished();
+        _showFinishedMessage();
       } else {
-        if (mounted) setState(() => _remaining--);
+        setState(() => _remainingSeconds--);
       }
     });
   }
 
-  void _reset() {
+  void _resetTimer() {
     _timer?.cancel();
     setState(() {
-      _remaining = _duration;
-      _running = false;
+      _remainingSeconds = _durationSeconds;
+      _isRunning = false;
     });
   }
 
-  void _showFinished() {
+  void _showFinishedMessage() {
+    final message = _mode == FocusMode.focus
+        ? 'Great work! Focus session completed.'
+        : 'Break completed.';
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(_mode == FocusMode.focus ? 'Great work! Session completed.' : 'Break completed.')),
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -95,6 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final sessions = StorageService.instance.completedSessions;
+    final focusedMinutes = StorageService.instance.focusedMinutes;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 28),
       children: [
@@ -102,22 +150,39 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Container(
               padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withValues(alpha: .15), borderRadius: BorderRadius.circular(15)),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(15),
+              ),
               child: Icon(Icons.bolt_rounded, color: Theme.of(context).colorScheme.primary, size: 25),
             ),
             const SizedBox(width: 12),
-            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('FOCUSFLOW', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 2)),
-              SizedBox(height: 3),
-              Text('Make time count', style: TextStyle(color: Colors.grey)),
-            ])),
-            IconButton(onPressed: () => _showSettings(context), icon: const Icon(Icons.tune_rounded)),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('FOCUSFLOW', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 2)),
+                  SizedBox(height: 3),
+                  Text('Make time count', style: TextStyle(color: Colors.grey)),
+                ],
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 34),
-        Text('Ready to focus?', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+        Text(
+          'Ready to focus?',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 22),
-        Center(child: TimerRing(progress: _remaining / _duration, time: _formatted, label: _modeLabel)),
+        Center(
+          child: TimerRing(
+            progress: _durationSeconds == 0 ? 0 : _remainingSeconds / _durationSeconds,
+            time: _formattedTime,
+            label: _modeLabel,
+          ),
+        ),
         const SizedBox(height: 25),
         Wrap(
           alignment: WrapAlignment.center,
@@ -129,65 +194,74 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 25),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          OutlinedButton.icon(onPressed: _reset, icon: const Icon(Icons.refresh), label: const Text('Reset')),
-          const SizedBox(width: 12),
-          FilledButton.icon(
-            onPressed: _toggleTimer,
-            icon: Icon(_running ? Icons.pause_rounded : Icons.play_arrow_rounded),
-            label: Text(_running ? 'Pause' : 'Start focus'),
-            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 15)),
-          ),
-        ]),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _resetTimer,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reset'),
+            ),
+            const SizedBox(width: 12),
+            FilledButton.icon(
+              onPressed: _toggleTimer,
+              icon: Icon(_isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              label: Text(_isRunning ? 'Pause' : 'Start focus'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 15),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 30),
-        Row(children: [
-          Expanded(child: _statCard('Sessions', '$sessions', Icons.check_circle_outline)),
-          const SizedBox(width: 12),
-          Expanded(child: _statCard('Focus time', '${StorageService.instance.focusedMinutes} min', Icons.schedule)),
-        ]),
+        Row(
+          children: [
+            Expanded(child: _statCard('Sessions', '$sessions', Icons.check_circle_outline)),
+            const SizedBox(width: 12),
+            Expanded(child: _statCard('Focus time', '$focusedMinutes min', Icons.schedule)),
+          ],
+        ),
         const SizedBox(height: 18),
-        Card(child: ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.task_alt)),
-          title: const Text('Plan your next step', style: TextStyle(fontWeight: FontWeight.w600)),
-          subtitle: const Text('Keep your tasks clear and simple.'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: widget.onOpenTasks,
-        )),
+        Card(
+          child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.task_alt)),
+            title: const Text('Plan your next step', style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: const Text('Keep your tasks clear and simple.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: widget.onOpenTasks,
+          ),
+        ),
       ],
     );
   }
 
   Widget _modeChip(String label, FocusMode mode) {
-    final selected = _mode == mode;
-    return ChoiceChip(label: Text(label), selected: selected, onSelected: (_) => _selectMode(mode));
+    return ChoiceChip(
+      label: Text(label),
+      selected: _mode == mode,
+      onSelected: (_) => _selectMode(mode),
+    );
   }
 
-  Widget _statCard(String title, String value, IconData icon) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(height: 14),
-        Text(value, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-        Text(title, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey)),
-      ]),
-    ),
-  );
-
-  void _showSettings(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => const Padding(
-        padding: EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('FocusFlow settings', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          SizedBox(height: 10),
-          Text('Default sessions: 25 minutes'),
-          Text('Short break: 5 minutes'),
-          Text('Long break: 15 minutes'),
-          SizedBox(height: 20),
-        ]),
+  Widget _statCard(String title, String value, IconData icon) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(height: 14),
+            Text(
+              value,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Colors.grey),
+            ),
+          ],
+        ),
       ),
     );
   }

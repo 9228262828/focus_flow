@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 class TimerRing extends StatelessWidget {
@@ -19,15 +20,33 @@ class TimerRing extends StatelessWidget {
       width: 270,
       height: 270,
       child: CustomPaint(
-        painter: _RingPainter(progress: progress, color: Theme.of(context).colorScheme.primary),
+        painter: _RingPainter(
+          progress: progress,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(label.toUpperCase(), style: Theme.of(context).textTheme.labelLarge?.copyWith(letterSpacing: 2)),
+            Text(
+              label.toUpperCase(),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    letterSpacing: 2,
+                  ),
+            ),
             const SizedBox(height: 12),
-            Text(time, style: const TextStyle(fontSize:  fifty, fontWeight: FontWeight.w700, letterSpacing: -2)),
+            Text(
+              time,
+              style: const TextStyle(
+                fontSize: 50,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -2,
+              ),
+            ),
             const SizedBox(height: 8),
-            Text('Stay in the zone', style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              'Stay in the zone',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
       ),
@@ -35,29 +54,37 @@ class TimerRing extends StatelessWidget {
   }
 }
 
-const double fifty = 50;
-
 class _RingPainter extends CustomPainter {
   final double progress;
   final Color color;
-  _RingPainter({required this.progress, required this.color});
+
+  const _RingPainter({required this.progress, required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
+    const strokeWidth = 9.0;
     final rect = Offset.zero & size;
-    final stroke = 9.0;
-    final bg = Paint()
+    final circleRect = rect.deflate(strokeWidth);
+
+    final backgroundPaint = Paint()
       ..color = color.withValues(alpha: 0.13)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke;
-    final fg = Paint()
+      ..strokeWidth = strokeWidth;
+
+    final progressPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
+      ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
-    final circle = rect.deflate(stroke);
-    canvas.drawArc(circle, -math.pi / 2, math.pi * 2, false, bg);
-    canvas.drawArc(circle, -math.pi / 2, math.pi * 2 * progress.clamp(0.0, 1.0), false, fg);
+
+    canvas.drawArc(circleRect, -math.pi / 2, math.pi * 2, false, backgroundPaint);
+    canvas.drawArc(
+      circleRect,
+      -math.pi / 2,
+      math.pi * 2 * progress.clamp(0.0, 1.0),
+      false,
+      progressPaint,
+    );
   }
 
   @override
